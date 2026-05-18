@@ -1,0 +1,47 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: vc-snakemake-show-results
+spec:
+  ttlSecondsAfterFinished: 60
+  template:
+    metadata:
+      name: vc-snakemake-show-results
+    spec:
+      restartPolicy: Never
+      securityContext:
+        runAsUser: 0
+        fsGroup: 0
+      containers:
+      - name: results
+        image: vc-snakemake:latest
+        imagePullPolicy: IfNotPresent
+        command: ["/bin/bash", "-c"]
+        args:
+          - |
+            cd /data
+            ln -sf . data
+            cp /config/config.yaml .
+            cp /opt/helpers/gff_fix.py .
+            export LD_LIBRARY_PATH=/opt/htslib-1.23.1/lib:/opt/samtools-1.23.1/lib:$LD_LIBRARY_PATH
+            export BCFTOOLS=/home/dell/clouds2025/bcftools_bin/bin/bcftools
+            export PATH=/opt/bwa-0.7.18:/opt/samtools-1.23.1/bin:/opt/bcftools-1.23.1/bin:$PATH
+            snakemake --cores 4 2>&1 | tail -5
+            echo ""
+            echo "=== RESULTS (result.tsv) ==="
+            cat results/result.tsv
+        resources:
+          requests:
+            memory: "2Gi"
+            cpu: "1"
+          limits:
+            memory: "4Gi"
+            cpu: "2"
+        volumeMounts:
+        - name: config
+          mountPath: /config
+          readOnly: true
+      volumes:
+      - name: config
+        configMap:
+          name: vc-pipeline-config

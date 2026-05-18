@@ -1,0 +1,33 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: vc-snakemake-results
+spec:
+  ttlSecondsAfterFinished: 300
+  template:
+    metadata:
+      name: vc-snakemake-results
+    spec:
+      restartPolicy: Never
+      containers:
+      - name: results
+        image: vc-snakemake:latest
+        imagePullPolicy: IfNotPresent
+        command: ["/bin/bash", "-c"]
+        args:
+          - |
+            cd /data
+
+            echo "=== result.tsv ==="
+            cat results/result.tsv
+
+            echo ""
+            echo "=== annotated.vcf (first 20 lines) ==="
+            head -20 results/annotated.vcf
+        resources:
+          requests:
+            memory: "1Gi"
+            cpu: "1"
+          limits:
+            memory: "2Gi"
+            cpu: "2"

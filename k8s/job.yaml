@@ -1,0 +1,140 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: vc-pipeline-config
+  labels:
+    app: vc-pipeline
+data:
+  config.yaml: |
+    samples:
+      sample1:
+        reads1: "data/amp_res_1.fastq.gz"
+        reads2: "data/amp_res_2.fastq.gz"
+    reference:
+      fasta: "data/GCF_000005845.2_ASM584v2_genomic.fna.gz"
+      gff: "data/GCF_000005845.2_ASM584v2_genomic.gff.gz"
+    params:
+      ploidy: 1
+      qual_filter: ""
+      depth_filter: ""
+      threads: 4
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: vc-pipeline-data
+  labels:
+    app: vc-pipeline
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 10Gi
+  storageClassName: standard
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: vc-snakemake-pipeline
+  labels:
+    app: vc-pipeline
+    component: variant-calling
+spec:
+  ttlSecondsAfterFinished: 300
+  backoffLimit: 0
+  activeDeadlineSeconds: 3600
+  template:
+    metadata:
+      labels:
+        app: vc-pipeline
+        component: variant-calling
+    spec:
+      restartPolicy: OnFailure
+      serviceAccountName: vc-pipeline-sa
+      securityContext:
+        runAsUser: 0
+        fsGroup: 0
+      containers:
+      - name: vc-pipeline
+        image: vc-snakemake:latest
+        imagePullPolicy: IfNotPresent
+        command: ["/bin/bash", "-c"]
+        args:
+          - |
+            set -e
+            set -o pipefail
+
+            cd /data
+
+            ln -sf . data
+
+            cp /config/config.yaml .
+            cp /opt/helpers/gff_fix.py .
+
+            export LD_LIBRARY_PATH=/opt/htslib-1.23.1/lib:/opt/samtools-1.23.1/lib:$LD_LIBRARY_PATH
+            export BCFTOOLS=/home/dell/clouds2025/bcftools_bin/bin/bcftools
+            export PATH=/opt/bwa-0.7.18:/opt/samtools-1.23.1/bin:/opt/bcftools-1.23.1/bin:$PATH
+
+            snakemake \
+              --cores 4 \
+              --rerun-incomplete \
+              --verbose \
+              2>&1
+
+            echo "Pipeline completed successfully"
+        env:
+        - name: SNAKEMAKE_RESOURCES
+          value: "mem_mb=8192"
+        - name: SNAKEMAKE_THREADS
+          value: "4"
+        resources:
+          requests:
+            memory: "2Gi"
+            cpu: "1"
+            ephemeral-storage: "2Gi"
+          limits:
+            memory: "4Gi"
+            cpu: "2"
+            ephemeral-storage: "5Gi"
+        volumeMounts:
+        - name: config
+          mountPath: /config
+          readOnly: true
+      volumes:
+      - name: config
+        configMap:
+          name: vc-pipeline-config
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: vc-pipeline-sa
+  labels:
+    app: vc-pipeline
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: vc-pipeline-role
+  labels:
+    app: vc-pipeline
+rules:
+- apiGroups: [""]
+  resources: ["pods", "pods/log"]
+  verbs: ["get", "list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: vc-pipeline-rolebinding
+  labels:
+    app: vc-pipeline
+subjects:
+- kind: ServiceAccount
+  name: vc-pipeline-sa
+  namespace: default
+roleRef:
+  kind: Role
+  name: vc-pipeline-role
+  apiGroup: rbac.authorization.k8s.io

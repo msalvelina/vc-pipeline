@@ -1,0 +1,92 @@
+FROM ubuntu:24.04
+
+ENV DEBIAN_FRONTEND=noninteractive
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        build-essential \
+        bzip2 \
+        zlib1g-dev \
+        libncurses-dev \
+        libbz2-dev \
+        liblzma-dev \
+        libcurl4-openssl-dev \
+        libssl-dev \
+        ca-certificates \
+        python3 \
+        python3-pip \
+        wget \
+        curl \
+        git \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /opt
+
+ENV HTSLIB_VERSION=1.23.1
+RUN curl -fSL -o htslib-${HTSLIB_VERSION}.tar.bz2 https://github.com/samtools/htslib/releases/download/${HTSLIB_VERSION}/htslib-${HTSLIB_VERSION}.tar.bz2 \
+    && tar xf htslib-${HTSLIB_VERSION}.tar.bz2 \
+    && rm htslib-${HTSLIB_VERSION}.tar.bz2 \
+    && cd htslib-${HTSLIB_VERSION} \
+    && ./configure --prefix=/opt/htslib-${HTSLIB_VERSION} \
+    && make -j$(nproc) \
+    && make install
+
+ENV PATH=/opt/htslib-${HTSLIB_VERSION}/bin:$PATH \
+    LD_LIBRARY_PATH=/opt/htslib-${HTSLIB_VERSION}/lib:/opt/samtools-${SAMTOOLS_VERSION}/lib:$LD_LIBRARY_PATH
+
+ENV SAMTOOLS_VERSION=1.23.1
+RUN curl -fSL -o samtools-${SAMTOOLS_VERSION}.tar.bz2 https://github.com/samtools/samtools/releases/download/${SAMTOOLS_VERSION}/samtools-${SAMTOOLS_VERSION}.tar.bz2 \
+    && tar xf samtools-${SAMTOOLS_VERSION}.tar.bz2 \
+    && rm samtools-${SAMTOOLS_VERSION}.tar.bz2 \
+    && cd samtools-${SAMTOOLS_VERSION} \
+    && ./configure --prefix=/opt/samtools-${SAMTOOLS_VERSION} \
+                   --with-htslib=/opt/htslib-${HTSLIB_VERSION} \
+    && make -j$(nproc) \
+    && make install
+
+ENV PATH=/opt/samtools-${SAMTOOLS_VERSION}/bin:$PATH
+
+ENV BCFTOOLS_VERSION=1.23.1
+RUN curl -fSL -o bcftools-${BCFTOOLS_VERSION}.tar.bz2 https://github.com/samtools/bcftools/releases/download/${BCFTOOLS_VERSION}/bcftools-${BCFTOOLS_VERSION}.tar.bz2 \
+    && tar xf bcftools-${BCFTOOLS_VERSION}.tar.bz2 \
+    && rm bcftools-${BCFTOOLS_VERSION}.tar.bz2 \
+    && cd bcftools-${BCFTOOLS_VERSION} \
+    && ./configure --prefix=/opt/bcftools-${BCFTOOLS_VERSION} \
+                   --with-htslib=/opt/htslib-${HTSLIB_VERSION} \
+    && make -j$(nproc) \
+    && make install
+
+ENV PATH=/opt/bcftools-${BCFTOOLS_VERSION}/bin:$PATH
+
+ENV BWA_VERSION=0.7.18
+RUN git clone https://github.com/lh3/bwa.git bwa-${BWA_VERSION} \
+    && cd bwa-${BWA_VERSION} \
+    && git checkout v${BWA_VERSION} \
+    && make -j$(nproc)
+
+ENV PATH=/opt/bwa-${BWA_VERSION}:$PATH
+
+RUN curl -fSL -o /usr/local/bin/fastp http://opengene.org/fastp/fastp \
+    && chmod +x /usr/local/bin/fastp
+
+RUN pip3 install --break-system-packages snakemake
+
+RUN mkdir -p /opt/helpers
+COPY gff_fix.py /opt/helpers/gff_fix.py
+
+RUN mkdir -p /data
+
+WORKDIR /data
+
+COPY Snakefile /data/Snakefile
+COPY config.yaml /data/config.yaml
+COPY data/ /data/
+
+ENV SNAKEMAKE_RESOURCES="mem_mb=8192"
+
+RUN mkdir -p /home/dell/clouds2025/bcftools_bin/bin && \
+    ln -sf /opt/bcftools-1.23.1/bin/bcftools /home/dell/clouds2025/bcftools_bin/bin/bcftools && \
+    ln -sf /opt/bcftools-1.23.1/bin/bcftools /home/dell/clouds2025/bcftools_bin/bin/bcftools
+
+ENV LD_LIBRARY_PATH=/opt/htslib-1.23.1/lib:/opt/samtools-1.23.1/lib:$LD_LIBRARY_PATH
+
+CMD ["snakemake", "--cores", "4"]

@@ -1,0 +1,11 @@
+*.gz
+*.fasta
+*.fna
+*.gff
+*.fastq
+*.fq
+*.vcf
+*.bam
+*.bam.bai
+*.tsv
+!gff_fix.py
